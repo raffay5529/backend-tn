@@ -64,9 +64,14 @@ const resetPasswordValidator = Joi.object({
     .required()
 });
 
+const verifyEmailChangeValidator = Joi.object({
+  token: Joi.string().hex().length(64).required()
+});
+
 module.exports = {
   registerValidator,
   loginValidator,
   forgotPasswordValidator,
-  resetPasswordValidator
+  resetPasswordValidator,
+  verifyEmailChangeValidator
 };

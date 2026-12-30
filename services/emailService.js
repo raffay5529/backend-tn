@@ -116,6 +116,34 @@ const sendPasswordResetEmail = async (user, resetUrl) => {
     });
 };
 
+const sendEmailChangeVerificationEmail = async (newEmail, verificationUrl, name = "") => {
+    if (!newEmail || typeof newEmail !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+        throw new Error("A valid recipient email address is required.");
+    }
+
+    if (!verificationUrl || typeof verificationUrl !== "string") {
+        throw new Error("A verification URL is required.");
+    }
+
+    const safeName = escapeHTML(name);
+    const safeUrl = escapeHTML(verificationUrl);
+    const greeting = safeName ? `Hello ${safeName},` : "Hello,";
+
+    return sendEmail({
+        to: newEmail,
+        subject: "Verify your new Estateo email address",
+        html: `
+            <h2>Email address change request</h2>
+            <p>${greeting}</p>
+            <p>A request was made to change the email address on your Estateo account to this address.</p>
+            <p>Click the link below to confirm the change. It expires in 30 minutes and can only be used once.</p>
+            <p><a href="${safeUrl}">Confirm new email address</a></p>
+            <p>If you did not request this change, you can ignore this email — your current email address will remain unchanged.</p>
+        `,
+        text: `${greeting} A request was made to change the email address on your Estateo account to this address. Confirm the change using this link: ${verificationUrl}. The link expires in 30 minutes and can only be used once. If you did not request this change, ignore this email.`
+    });
+};
+
 const sendAgentInvitationEmail = async (agent, activationUrl) => {
     if (!agent || !agent.email || !agent.name) {
         throw new Error("Valid agent information is required.");
@@ -169,6 +197,7 @@ module.exports = {
     sendEmail,
     sendWelcomeEmail,
     sendPasswordResetEmail,
+    sendEmailChangeVerificationEmail,
     sendAgentInvitationEmail,
     sendAdminInvitationEmail
 };

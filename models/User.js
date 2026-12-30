@@ -107,6 +107,23 @@ const userSchema = new mongoose.Schema(
         passwordResetExpires: {
             type: Date,
             select: false
+        },
+
+        pendingEmail: {
+            type: String,
+            lowercase: true,
+            trim: true,
+            default: ""
+        },
+
+        emailChangeTokenHash: {
+            type: String,
+            select: false
+        },
+
+        emailChangeExpires: {
+            type: Date,
+            select: false
         }
     },
     {

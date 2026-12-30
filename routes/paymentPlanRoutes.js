@@ -6,7 +6,8 @@ const {
     getPlan,
     updateInstallmentStatus,
     updatePayout,
-    getReportSummary
+    getReportSummary,
+    listPlanProperties
 } = require("../controllers/paymentPlanController");
 const { protect, authorize } = require("../middleware/authMiddleware");
 const { adminOnly } = require("../middleware/roleMiddleware");
@@ -23,6 +24,12 @@ router.get(
     protect,
     adminOnly,
     getReportSummary
+);
+router.get(
+    "/properties",
+    protect,
+    adminOnly,
+    listPlanProperties
 );
 router.get(
     "/:id",

@@ -494,6 +494,65 @@ const resetPassword = async (req, res) => {
     }
 };
 
+const verifyEmailChange = async (req, res) => {
+    try {
+        const tokenHash = crypto
+            .createHash("sha256")
+            .update(req.body.token)
+            .digest("hex");
+
+        const user = await User.findOne({
+            emailChangeTokenHash: tokenHash,
+            emailChangeExpires: { $gt: new Date() },
+            pendingEmail: { $exists: true, $nin: ["", null] }
+        }).select(
+            "+emailChangeTokenHash +emailChangeExpires +pendingEmail"
+        );
+
+        if (!user || !user.pendingEmail) {
+            return res.status(400).json({
+                success: false,
+                message: "This email verification link is invalid or has expired. Request a new one from your profile settings."
+            });
+        }
+
+        const conflict = await User.findOne({
+            email: user.pendingEmail,
+            _id: { $ne: user._id }
+        });
+
+        if (conflict) {
+            user.pendingEmail = "";
+            user.emailChangeTokenHash = undefined;
+            user.emailChangeExpires = undefined;
+            await user.save();
+
+            return res.status(409).json({
+                success: false,
+                message: "This email address is already registered to another account."
+            });
+        }
+
+        user.email = user.pendingEmail;
+        user.isEmailVerified = true;
+        user.pendingEmail = "";
+        user.emailChangeTokenHash = undefined;
+        user.emailChangeExpires = undefined;
+        await user.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Email address updated successfully."
+        });
+    } catch (error) {
+        console.error("Verify Email Change Error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to verify the email change."
+        });
+    }
+};
+
 module.exports = {
     registerUser,
     loginUser,
@@ -501,5 +560,6 @@ module.exports = {
     getMe,
     refreshAuthSession,
     forgotPassword,
-    resetPassword
+    resetPassword,
+    verifyEmailChange
 };

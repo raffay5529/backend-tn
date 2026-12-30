@@ -575,6 +575,13 @@ const updatePayout = async (req, res) => {
             return res.status(404).json({ success: false, message: "Payment plan not found." });
         }
 
+        if (status === "paid" && plan.status !== "completed") {
+            return res.status(400).json({
+                success: false,
+                message: "Seller payout can only be marked as paid after the payment plan is completed."
+            });
+        }
+
         plan.sellerPayout.status = status;
         if (amount !== null) plan.sellerPayout.amount = amount;
         else if (plan.sellerPayout.amount === 0) plan.sellerPayout.amount = plan.totalAmount;
@@ -614,14 +621,40 @@ const updatePayout = async (req, res) => {
     }
 };
 
-// Admin report summary.
+// Distinct properties that have at least one payment plan (for admin filter dropdown).
+const listPlanProperties = async (req, res) => {
+    try {
+        const propertyIds = await PaymentPlan.distinct("property");
+        const Property = require("../models/Property");
+        const properties = await Property.find({ _id: { $in: propertyIds } })
+            .select("title location.city")
+            .sort({ title: 1 })
+            .lean();
+        return res.json({ success: true, properties });
+    } catch (error) {
+        console.error("Plan properties lookup failed:", error.message);
+        return res.status(500).json({ success: false, message: "Unable to load properties." });
+    }
+};
+
+// Admin report summary. Optional ?property=<id> scopes all figures to one property.
 const getReportSummary = async (req, res) => {
     try {
-        const [plans, payments] = await Promise.all([
-            PaymentPlan.find({}).lean(),
-            Payment.aggregate([
-                { $group: { _id: "$status", total: { $sum: "$amount" }, count: { $sum: 1 } } }
-            ])
+        const filter = {};
+        if (mongoose.Types.ObjectId.isValid(req.query.property)) {
+            filter.property = req.query.property;
+        }
+
+        // Hydrate so overdue installments are lazily marked before summarizing —
+        // keeps dashboard statistics accurate even if the plan list was never opened.
+        const plans = await PaymentPlan.find(filter);
+        await refreshOverdues(plans);
+
+        const paymentFilter = {};
+        if (filter.property) paymentFilter.property = filter.property;
+        const payments = await Payment.aggregate([
+            { $match: paymentFilter },
+            { $group: { _id: "$status", total: { $sum: "$amount" }, count: { $sum: 1 } } }
         ]);
 
         const summary = {
@@ -674,5 +707,6 @@ module.exports = {
     updateInstallmentStatus,
     updatePayout,
     getReportSummary,
+    listPlanProperties,
     summarizePlan
 };

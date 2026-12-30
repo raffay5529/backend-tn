@@ -1,6 +1,36 @@
 
+const crypto = require("crypto");
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
+const { sendEmailChangeVerificationEmail } = require("../services/emailService");
+const getFrontendUrl = require("../utils/frontendUrl");
+
+const EMAIL_CHANGE_TTL_MS = 30 * 60 * 1000;
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const hashToken = (token) =>
+  crypto.createHash("sha256").update(token).digest("hex");
+
+const getEmailChangeEmailFailureMessage = (error) => {
+  if (error.message === "Email SMTP configuration is missing.") {
+    return "SMTP configuration is incomplete. Set SMTP_HOST, SMTP_PORT, SMTP_USER and SMTP_PASS in backend/.env, then restart the backend.";
+  }
+
+  if (error.message === "Invalid SMTP port configuration.") {
+    return "SMTP_PORT must be a valid port number, usually 587 for Gmail or 465 for SSL.";
+  }
+
+  if (error.code === "EAUTH" || error.responseCode === 535) {
+    return "SMTP authentication failed. For Gmail, use a Google App Password instead of your normal account password.";
+  }
+
+  if (["ECONNECTION", "ETIMEDOUT", "ESOCKET", "EDNS"].includes(error.code)) {
+    return "Could not connect to the SMTP server. Check SMTP_HOST, SMTP_PORT, network access, and try again.";
+  }
+
+  return "The verification email could not be sent. Check the backend terminal for details.";
+};
 
 // @desc    Get logged-in user's profile
 // @route   GET /api/users/profile
@@ -145,8 +175,101 @@ const changePassword = async (req, res) => {
   }
 };
 
+// @desc    Request an email address change (sends verification link)
+// @route   POST /api/users/email-change/request
+// @access  Private
+const requestEmailChange = async (req, res) => {
+  try {
+    const { currentPassword, newEmail } = req.body;
+
+    const email =
+      typeof newEmail === "string" ? newEmail.toLowerCase().trim() : "";
+
+    if (
+      typeof currentPassword !== "string" ||
+      !currentPassword ||
+      !EMAIL_REGEX.test(email)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Provide your current password and a valid new email address."
+      });
+    }
+
+    const user = await User.findById(req.user._id).select("+password");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found."
+      });
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, user.password);
+
+    if (!isMatch) {
+      return res.status(400).json({
+        success: false,
+        message: "Current password is incorrect."
+      });
+    }
+
+    if (email === String(user.email || "").toLowerCase()) {
+      return res.status(400).json({
+        success: false,
+        message: "The new email address is the same as your current email."
+      });
+    }
+
+    const existingUser = await User.findOne({ email });
+
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "This email address is already registered."
+      });
+    }
+
+    const token = crypto.randomBytes(32).toString("hex");
+
+    user.pendingEmail = email;
+    user.emailChangeTokenHash = hashToken(token);
+    user.emailChangeExpires = new Date(Date.now() + EMAIL_CHANGE_TTL_MS);
+    await user.save();
+
+    const verificationUrl = `${getFrontendUrl()}/verify-email-change/${token}`;
+
+    try {
+      await sendEmailChangeVerificationEmail(email, verificationUrl, user.name);
+    } catch (emailError) {
+      user.pendingEmail = "";
+      user.emailChangeTokenHash = undefined;
+      user.emailChangeExpires = undefined;
+      await user.save();
+
+      console.error("Email Change Verification Email Error:", emailError.message);
+      return res.status(503).json({
+        success: false,
+        message: getEmailChangeEmailFailureMessage(emailError)
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Verification link sent. Check the new email address to confirm the change."
+    });
+  } catch (error) {
+    console.error("Email Change Request Error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to process the email change request."
+    });
+  }
+};
+
 module.exports = {
   getUserProfile,
   updateUserProfile,
-  changePassword
+  changePassword,
+  requestEmailChange
 };

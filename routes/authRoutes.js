@@ -9,7 +9,8 @@ const {
   getMe,
   refreshAuthSession,
   forgotPassword,
-  resetPassword
+  resetPassword,
+  verifyEmailChange
 } = require("../controllers/authController");
 
 const { protect } = require("../middleware/authMiddleware");
@@ -20,7 +21,8 @@ const {
   registerValidator,
   loginValidator,
   forgotPasswordValidator,
-  resetPasswordValidator
+  resetPasswordValidator,
+  verifyEmailChangeValidator
 } = require("../validators/authValidator");
 
 // Register a new buyer or seller
@@ -38,6 +40,12 @@ router.post(
   "/reset-password",
   validate(resetPasswordValidator),
   resetPassword
+);
+
+router.post(
+  "/verify-email-change",
+  validate(verifyEmailChangeValidator),
+  verifyEmailChange
 );
 
 // Logout user
